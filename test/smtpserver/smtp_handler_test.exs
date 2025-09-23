@@ -241,6 +241,9 @@ defmodule Smtpserver.SmtpHandlerTest do
 
   describe "handle_data_line/2" do
     setup do
+      path = Application.get_env(:smtpserver, :email_storage_path)
+      File.rm_rf(path)
+
       session = %{
         SmtpSession.new()
         | state: :data,

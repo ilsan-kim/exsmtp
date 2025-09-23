@@ -4,7 +4,8 @@ defmodule Smtpserver.SmtpHandler do
   This is part of the Imperative Shell.
   """
 
-  alias Smtpserver.Core.{SmtpSession, SmtpCommand}
+  alias Smtpserver.Core.{SmtpSession, SmtpCommand, Email}
+  alias Smtpserver.EmailStorage
 
   @type smtp_response :: {integer(), String.t() | [String.t()]}
   @type handler_state :: %{
@@ -26,14 +27,15 @@ defmodule Smtpserver.SmtpHandler do
       state = state |> Map.put(:session, new_session)
 
       {state,
-       {success_codel(SmtpCommand.parse(line)), parse_message("OK", SmtpCommand.parse(line))}}
+       {success_code(SmtpCommand.parse(line)), parse_message("OK", SmtpCommand.parse(line))}}
     else
       {:error, reason} -> {%{}, {500, reason}}
     end
   end
 
-  defp success_codel(%{command: command}) do
+  defp success_code(%{command: command}) do
     case command do
+      :helo -> 250
       :ehlo -> 250
       :mail_from -> 250
       :rcpt_to -> 250
@@ -50,15 +52,47 @@ defmodule Smtpserver.SmtpHandler do
     ["Hello #{domain}", "SIZE #{max_size}", "8BITMIME", "HELP"]
   end
 
+  defp parse_message(_, %{command: :data}) do
+    "End data with <CR><LF>.<CR><LF>"
+  end
+
   defp parse_message(message, _) do
     message
   end
 
   @spec handle_data_line(handler_state(), String.t()) :: {handler_state(), smtp_response() | nil}
-  def handle_data_line(_state, _line) do
-    # TODO: Handle email data collection (during DATA command)
-    {%{}, nil}
+  def handle_data_line(handler, ".") do
+    with {:ok, _file_path} <- save_email(handler) do
+      {reset_handler(handler), {250, "Message accepted"}}
+    else
+      {:error, reason} -> {reset_handler(handler), {554, "Error saving email: #{reason}"}}
+    end
   end
+
+  def handle_data_line(handler, line) do
+    updated_handler =
+      handler
+      |> Map.put(
+        :data_buffer,
+        parse_data_line(Map.get(handler, :data_buffer, ""), line)
+      )
+
+    {updated_handler, nil}
+  end
+
+  @spec reset_handler(handler_state()) :: handler_state()
+  defp reset_handler(handler) do
+    handler
+    |> Map.put(:data_buffer, "")
+    |> put_in([:session, :state], :greeted)
+  end
+
+  @spec parse_data_line(String.t(), String.t()) :: String.t()
+  defp parse_data_line("", line), do: parse_dot(line)
+  defp parse_data_line(data_buffer, line), do: data_buffer <> "\r\n" <> parse_dot(line)
+
+  defp parse_dot(".." <> rest), do: ".#{rest}"
+  defp parse_dot(line), do: line
 
   @spec greeting() :: smtp_response()
   def greeting do
@@ -96,9 +130,9 @@ defmodule Smtpserver.SmtpHandler do
     {%{}, {500, "Not implemented"}}
   end
 
-  defp save_email(_state) do
-    # TODO: Save completed email using EmailStorage
-    {:error, :not_implemented}
+  defp save_email(handler) do
+    email = Email.from_session(handler.session, handler.data_buffer)
+    EmailStorage.save(email)
   end
 
   defp smtp_response(code, message) do
