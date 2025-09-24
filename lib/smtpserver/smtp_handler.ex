@@ -33,17 +33,13 @@ defmodule Smtpserver.SmtpHandler do
     end
   end
 
-  defp success_code(%{command: command}) do
-    case command do
-      :helo -> 250
-      :ehlo -> 250
-      :mail_from -> 250
-      :rcpt_to -> 250
-      :data -> 354
-      :quit -> 221
-      _ -> 500
-    end
-  end
+  defp success_code(%{command: :helo}), do: 250
+  defp success_code(%{command: :ehlo}), do: 250
+  defp success_code(%{command: :mail_from}), do: 250
+  defp success_code(%{command: :rcpt_to}), do: 250
+  defp success_code(%{command: :data}), do: 354
+  defp success_code(%{command: :quit}), do: 221
+  defp success_code(%{command: _}), do: 500
 
   @spec parse_message(String.t(), SmtpCommand.t()) :: [String.t()] | String.t()
   defp parse_message(_, %{command: :ehlo, domain: domain}) do
@@ -121,21 +117,8 @@ defmodule Smtpserver.SmtpHandler do
     |> Enum.join()
   end
 
-  # Private helper functions to implement
-  defp handle_command(_state, _command) do
-    # TODO: Handle parsed SMTP command
-    # Should return different responses for HELO vs EHLO:
-    # HELO: {250, "Hello domain"}
-    # EHLO: {250, ["Hello domain", "SIZE 52428800", "8BITMIME", "HELP"]}
-    {%{}, {500, "Not implemented"}}
-  end
-
   defp save_email(handler) do
     email = Email.from_session(handler.session, handler.data_buffer)
     EmailStorage.save(email)
-  end
-
-  defp smtp_response(code, message) do
-    {code, message}
   end
 end
